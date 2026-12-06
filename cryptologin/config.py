@@ -14,9 +14,9 @@ def _package_version() -> str:
         try:
             return version("cryptologin")
         except PackageNotFoundError:  # running from a source checkout
-            return "2.2.0"
+            return "2.2.1"
     except ImportError:  # pragma: no cover
-        return "2.2.0"
+        return "2.2.1"
 
 
 class Settings(BaseSettings):

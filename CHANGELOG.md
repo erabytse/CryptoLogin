@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.2.1] - 2026-12-06
+
+### Fixed
+
+- `cryptologin init` now also writes a random `FLASH512_VANGUARD_CORE` to `.env`. Without it, a fresh
+  project failed on the first data-vault encryption.
+
+### Documentation
+
+- README: why CryptoLogin, ecosystem, JavaScript V3 example, link to the new live demo.
+
 ## [2.2.0] - 2026-12-06
 
 ### Security

@@ -22,6 +22,26 @@ The server keeps public keys only: a copy of its database does not let anyone lo
 > **Status: Beta, not independently audited.** Read the [threat model](docs/threat_model.md) before
 > using CryptoLogin in production.
 
+**[▶ Try the live demo](https://erabytse.github.io/cryptologin-website/#demo)**: it shows every request
+your browser sends, so you can check that the secret never leaves it.
+
+---
+
+## Why CryptoLogin
+
+Most login systems store something an attacker can reuse: password hashes that get cracked offline,
+email addresses that leak, reset tokens that get phished. CryptoLogin stores **public keys**.
+
+| If your database leaks… | Password + email login | CryptoLogin (V3) |
+| ----------------------- | ---------------------- | ---------------- |
+| Can attackers log in?   | Yes, once hashes are cracked | No: public keys cannot sign |
+| Personal data exposed   | Emails, often more     | None             |
+| Sessions reusable       | Depends                | No: only SHA-256 hashes of tokens are stored |
+
+**Good fit:** developer tools, internal apps, privacy-focused products, communities of users who already
+use a password manager or hardware key.
+**Poor fit:** consumer apps that need "Forgot password": a lost master secret cannot be recovered.
+
 ---
 
 ## How it works (V3)
@@ -84,7 +104,7 @@ pip install "cryptologin[postgres]"
 **Run the API**
 
 ```bash
-cryptologin init
+cryptologin init          # writes .env with random CRYPTOLOGIN_SECRET_KEY and FLASH512_VANGUARD_CORE
 cryptologin run --port 8000
 # OpenAPI docs: http://localhost:8000/docs
 ```
@@ -122,10 +142,18 @@ assert server.validate_token(session.access_token) == payload["user_id"]
 
 ### Client (JavaScript)
 
-The [`cryptologin-client`](https://www.npmjs.com/package/cryptologin-client) npm package currently
-implements the **deprecated V2 flow**. V3 support in the JavaScript SDK is planned; until then, use the
-V3 specification in [docs/protocol_v3.md](docs/protocol_v3.md) (Ed25519 and PBKDF2 are both available
-in the Web Crypto API).
+[`cryptologin-client`](https://www.npmjs.com/package/cryptologin-client) 1.3.0+ implements V3 in the browser
+with the Web Crypto API. It produces exactly the same keys and signatures as the Python client
+(shared test vectors in [docs/protocol_v3.md](docs/protocol_v3.md)).
+
+```javascript
+import { createClient } from "cryptologin-client";
+
+const auth = createClient({ baseURL: "http://localhost:8000/api/v1" });
+await auth.registerV3(secret);
+const session = await auth.loginV3(secret);   // session.sessionId is the bearer token
+await auth.logoutV3();
+```
 
 ---
 
@@ -206,7 +234,7 @@ cryptologin/
 
 ## Live demo
 
-- [Demo website](https://erabytse.github.io/cryptologin-website/) (uses the V2 flow until the JS SDK supports V3)
+- [Demo website](https://erabytse.github.io/cryptologin-website/#demo): V3 flow, with a live network log
 - [Hosted API documentation](https://api.docudeeper.com/docs)
 
 ---
@@ -224,11 +252,21 @@ cryptologin/
 ## Roadmap
 
 - [x] V3 flow: Ed25519 signatures, single-use challenges, opaque revocable sessions
-- [ ] JavaScript SDK support for V3
+- [x] JavaScript SDK support for V3 (`cryptologin-client` 1.3.0)
 - [ ] 3.0: remove V1 and V2, single storage schema with migrations
 - [ ] PostgreSQL and Redis storage adapters
 - [ ] Passkeys (WebAuthn) as an alternative to the master secret
 - [ ] Independent security review
+
+---
+
+## Ecosystem
+
+| Package | Role | Install |
+| ------- | ---- | ------- |
+| **cryptologin** | Login server for FastAPI (this package) | `pip install cryptologin` |
+| [cryptologin-client](https://github.com/erabytse/cryptologin-client) | Browser SDK: derives keys and signs challenges | `npm install cryptologin-client` |
+| [flash512-vanguard](https://github.com/erabytse/flash512-vanguard) | Password-based encryption of data at rest, used by the data vault | `pip install flash512-vanguard` |
 
 ---
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cryptologin"
-version = "2.2.0"
+version = "2.2.1"
 description = "Passwordless authentication for FastAPI: no stored passwords, no email, signature-based login (Ed25519)"
 readme = {file = "README.md", content-type = "text/markdown; charset=UTF-8"}
 requires-python = ">=3.10"
