@@ -125,6 +125,47 @@ class DeleteUserRequest(BaseModel):
         return v
 
 # ============================================================
+# V3 (recommended): Ed25519 signatures + opaque sessions
+# ============================================================
+
+class RegisterV3Request(BaseModel):
+    """V3 registration. Built client-side by CryptoClient.registration_payload_v3()."""
+    user_id: str = Field(..., description="64 hex chars, derived from the master secret on the client")
+    public_key: str = Field(..., max_length=64, description="Ed25519 public key, base64url (32 bytes)")
+    kdf_salt: str = Field(..., max_length=64, description="Per-user salt chosen by the client (32 hex chars)")
+    signature: str = Field(..., max_length=128, description="Signature of the registration message (proof of possession)")
+
+
+class LoginInitV3Request(BaseModel):
+    """V3 login, step 1."""
+    user_id: str = Field(..., max_length=64, description="64 hex chars")
+
+
+class LoginVerifyV3Request(BaseModel):
+    """V3 login, step 2."""
+    user_id: str = Field(..., max_length=64)
+    challenge_id: str = Field(..., max_length=64)
+    signature: str = Field(..., max_length=128, description="Ed25519 signature of the login message, base64url")
+
+
+class LoginInitV3Response(BaseModel):
+    """Challenge to sign. kdf_salt lets the client re-derive its key pair."""
+    challenge_id: str
+    challenge: str
+    kdf_salt: str
+    expires_at: datetime
+    protocol: str = "v3"
+
+
+class TokenV3Response(BaseModel):
+    """Opaque bearer token. Send it as `Authorization: Bearer <access_token>`."""
+    access_token: str
+    token_type: str = "bearer"
+    user_id: str
+    expires_at: datetime
+
+
+# ============================================================
 # RESPONSES
 # ============================================================
 

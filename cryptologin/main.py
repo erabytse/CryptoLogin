@@ -1,6 +1,6 @@
 """
 CryptoLogin – Application entry point
-Zero-Storage Authentication System
+Passwordless authentication without stored passwords
 """
 import logging
 import os
@@ -60,49 +60,38 @@ app = FastAPI(
     title="CryptoLogin API",
     version=settings.APP_VERSION,
     description="""
-## CryptoLogin – Zero-Storage Authentication System
+## CryptoLogin – Passwordless authentication without stored passwords
 
-**CryptoLogin** is a passwordless authentication system where the server stores **zero secrets**. 
-No password hashes, no emails, no recovery tokens. The server only knows a `user_id` derived 
-from the user's `master_secret`, and authentication is proven cryptographically via HMAC.
+The server stores no password, no password hash and no email. Users prove
+knowledge of a master secret that never leaves their device.
 
-### Core Principles:
-- **Zero-Storage Authentication**: The server never knows your secret
-- **Standard Primitives**: PBKDF2-SHA512 for key derivation, HMAC-SHA256 for authentication
-- **Client-Side Derivation**: The `master_secret` never leaves the browser
-- **Breach-Resistant**: If the database is leaked, there's nothing to exploit
+### Recommended flow: V3 (Ed25519 signatures)
+1. The client derives an Ed25519 key pair from its `master_secret`
+   (PBKDF2-HMAC-SHA256, 600,000 iterations, per-user salt).
+2. `POST /auth/v3/register` with `user_id`, `public_key`, `kdf_salt` and a signature
+   proving possession of the private key. The server stores the **public key only**.
+3. `POST /auth/v3/login/init` returns a random, single-use challenge (valid 60 s).
+4. The client signs the challenge; `POST /auth/v3/login/verify` checks the signature
+   and returns an **opaque bearer token** (stored hashed on the server).
+5. `POST /auth/v3/logout` revokes the token.
 
-### Authentication Flow (V2 - Recommended):
-1. Client derives `user_id` from `master_secret` (PBKDF2-SHA512, 100k iterations)
-2. Client calls `/auth/register_v2` with the derived `user_id`
-3. Client calls `/auth/login/init_v2` to get a plaintext challenge
-4. Client computes `HMAC-SHA256(challenge, user_id)` locally
-5. Client calls `/auth/login/verify_v2` with the HMAC signature
-6. Server verifies the HMAC (constant-time comparison) and creates a session
+A copy of the database contains no value that allows logging in.
 
-### Legacy Flow (V1):
-1. `/auth/register` - Registration (encrypted challenge)
-2. `/auth/login/init` - Obtain encrypted challenge
-3. `/auth/login/verify` - Verification and Session Creation
-4. Access Resources with Session ID
+### Deprecated flows: V1 and V2
+- **V1** sends the master secret to the server. Do not use.
+- **V2** has a known weakness: the login proof can be computed from the `user_id`,
+  which the server stores and uses as the session value. See `SECURITY.md`.
+  Both remain available for backward compatibility and will be removed in 3.0.
 
-### Security Model:
-- **No password storage**: The server only stores derived `user_id` values
-- **No email required**: Authentication is purely cryptographic
-- **Standard algorithms**: Built on Python's `hashlib` and `hmac` modules
-- **Constant-time comparison**: Prevents timing attacks via `hmac.compare_digest`
-
-### Trade-offs (Be Honest):
-- ❌ No "Forgot Password" (impossible by design)
-- ❌ Users must manage their `master_secret` securely
-- ✅ Breach-resistant (nothing to steal)
-- ✅ Zero-knowledge inspired architecture
+### Trade-offs
+- No "forgot password": losing the master secret means losing the account.
+- Not independently audited yet.
 
 ---
 
-**Documentation**: [GitHub](https://github.com/erabytse/CryptoLogin)  
-**Live Demo**: [Demo V2](https://erabytse.github.io/cryptologin-website/demo_v2.html)  
-**PyPI**: [cryptologin](https://pypi.org/project/cryptologin/)
+**Source**: [GitHub](https://github.com/erabytse/CryptoLogin) ·
+**PyPI**: [cryptologin](https://pypi.org/project/cryptologin/) ·
+**Protocol**: [docs/protocol_v3.md](https://github.com/erabytse/CryptoLogin/blob/main/docs/protocol_v3.md)
 """,
     lifespan=lifespan,
     docs_url="/docs",
@@ -151,9 +140,12 @@ if hasattr(settings, 'ALLOWED_ORIGINS') and settings.ALLOWED_ORIGINS:
 # In development, we can be more lenient
 is_production = os.getenv("ENVIRONMENT", "development") == "production"
 
+# Never combine a wildcard origin with credentials. In development, any
+# localhost / 127.0.0.1 port is allowed in addition to the explicit list.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS if is_production else ["*"],
+    allow_origins=ALLOWED_ORIGINS,
+    allow_origin_regex=None if is_production else r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
     allow_headers=[
@@ -218,7 +210,7 @@ async def root():
     return {
         "name": "CryptoLogin",
         "version": settings.APP_VERSION,
-        "description": "Zero-Storage Authentication System",
+        "description": "Passwordless authentication without stored passwords",
         "docs": "/docs",
         "redoc": "/redoc",
         "health": "/api/v1/health",
@@ -253,18 +245,18 @@ async def info():
     return {
         "name": "CryptoLogin",
         "version": settings.APP_VERSION,
-        "python_version": os.sys.version,
         "environment": os.getenv("ENVIRONMENT", "development"),
-        "database": settings.DATABASE_URL.replace("sqlite:///", ""),
         "features": {
             "v1_authentication": True,
             "v2_authentication": True,
+            "v3_authentication": True,
             "rate_limiting": True,
             "cors": True,
         },
         "security": {
-            "key_derivation": "PBKDF2-SHA512 (100,000 iterations)",
-            "authentication": "HMAC-SHA256",
-            "comparison": "Constant-time (hmac.compare_digest)",
+            "recommended_flow": "v3",
+            "authentication": "Ed25519 signature over a single-use challenge (v3)",
+            "sessions": "Opaque random tokens, stored hashed (v3)",
+            "legacy_flows": "v1/v2 deprecated, see SECURITY.md",
         }
     }

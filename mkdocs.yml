@@ -1,0 +1,16 @@
+site_name: CryptoLogin
+site_description: Passwordless authentication for FastAPI, without stored passwords
+repo_url: https://github.com/erabytse/CryptoLogin
+edit_uri: edit/main/docs/
+theme:
+  name: material
+nav:
+  - Home: index.md
+  - Protocol (V3): protocol_v3.md
+  - Threat model: threat_model.md
+  - Architecture: architecture.md
+  - API reference: api_reference.md
+markdown_extensions:
+  - admonition
+  - toc:
+      permalink: true

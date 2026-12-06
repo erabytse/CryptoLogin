@@ -1,5 +1,8 @@
 # CryptoLogin API Reference
 
+> **Note (2.2.0):** this page describes the V1/V2 flows, which are deprecated.
+> The recommended flow is V3: see [protocol_v3.md](protocol_v3.md) and [threat_model.md](threat_model.md).
+
 Complete API documentation for CryptoLogin v2.1.5.
 
 ## Base URL

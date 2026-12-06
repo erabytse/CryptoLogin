@@ -1,8 +1,12 @@
 """
-CryptoLogin - Zero-Knowledge-Inspired Passwordless Authentication
+CryptoLogin - Passwordless authentication without stored passwords.
+
+Recommended flow: V3 (Ed25519 signatures + opaque sessions), see SECURITY.md.
 """
 
-__version__ = "2.1.9"
+from .config import _package_version as _pv
+
+__version__ = _pv()
 __author__ = "erabytse"
 __license__ = "MIT"
 

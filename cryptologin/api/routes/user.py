@@ -2,7 +2,8 @@
 User routes
 """
 from typing import Any
-from fastapi import APIRouter, Depends, HTTPException, logger, status, Query, Request
+import logging
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
 
 from ...core.user_manager import UserManager
 from ...core.user_manager_v2 import UserManagerV2
@@ -23,6 +24,8 @@ from ..models import (
 )
 from ..dependencies import get_user_manager, get_current_user
 from ..dependencies import limiter as rate_limiter
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/user", tags=["User"])
 
@@ -129,14 +132,16 @@ async def update_user_data(
             detail=str(e)
         )
     except DataVaultError as e:
+        logger.exception("Vault encryption failed")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Vault encryption failed: {str(e)}"
+            detail="Vault encryption failed"
         )
     except Exception as e:
+        logger.exception("Failed to update user data")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to update user data: {str(e)}"
+            detail="Failed to update user data"
         )
 
 
@@ -189,9 +194,10 @@ async def rotate_secret(
             detail=str(e)
         )
     except Exception as e:
+        logger.exception("Secret rotation failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Secret rotation failed: {str(e)}"
+            detail="Secret rotation failed"
         )
 
 
@@ -242,9 +248,10 @@ async def delete_user(
             detail=str(e)
         )
     except Exception as e:
+        logger.exception("User deletion failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"User deletion failed: {str(e)}"
+            detail="User deletion failed"
         )
 
 
@@ -284,7 +291,8 @@ async def get_user_info(
             detail=str(e)
         )
     except Exception as e:
+        logger.exception("Failed to get user info")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to get user info: {str(e)}"
+            detail="Failed to get user info"
         )

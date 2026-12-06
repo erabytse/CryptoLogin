@@ -1,171 +1,131 @@
 <div align="center">
 
-# ![Server-Side Secret-Free](https://raw.githubusercontent.com/erabytse/CryptoLogin/main/logo.png)
+# ![CryptoLogin](https://raw.githubusercontent.com/erabytse/CryptoLogin/main/logo.png)
 
+[![CI](https://github.com/erabytse/CryptoLogin/actions/workflows/ci.yaml/badge.svg)](https://github.com/erabytse/CryptoLogin/actions/workflows/ci.yaml)
 [![PyPI version](https://img.shields.io/pypi/v/cryptologin.svg)](https://pypi.org/project/cryptologin/)
 [![Python](https://img.shields.io/pypi/pyversions/cryptologin.svg)](https://pypi.org/project/cryptologin/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![npm](https://img.shields.io/npm/v/cryptologin-client.svg)](https://www.npmjs.com/package/cryptologin-client)
 
-<!--[![Tests](https://github.com/erabytse/CryptoLogin/actions/workflows/test.yml/badge.svg)](https://github.com/erabytse/CryptoLogin/actions)-->
-
-**Zero-storage authentication for Python applications.** The server knows absolutely nothing about your users.
+**Passwordless authentication for FastAPI, without stored passwords.**
+The server keeps public keys only: a copy of its database does not let anyone log in.
 
 </div>
 
----
+> [!WARNING]
+> **Security notice for versions ≤ 2.1.9.** The V2 login flow can be bypassed by anyone who knows a
+> user's `user_id`, which the server stores and uses as the session value. Version 2.2.0 adds the
+> **V3 flow** (Ed25519 signatures, opaque sessions), which fixes this. Migrate to V3; V1 and V2 are
+> deprecated and will be removed in 3.0. Details: [SECURITY.md](SECURITY.md).
 
-## Overview
-
-CryptoLogin is a passwordless authentication system built on a radical principle: **the server should never know anything that the user doesn't explicitly share**.
-
-**Key properties:**
-
-- 🔐 **Zero-knowledge inspired**: The `master_secret` never leaves the client
-- 🛡️ **Breach-resistant**: If the database is leaked, there's nothing to exploit
-- ⚡ **Fast**: HMAC-SHA256 verification (~1ms per login)
-- 🔌 **Simple**: 3 API endpoints, 2 SDKs (Python + JavaScript)
-- 📦 **Battle-tested primitives**: Built on standard `hashlib`, `hmac`, and Web Crypto API
+> [!NOTE]
+> **Status: Beta, not independently audited.** Read the [threat model](docs/threat_model.md) before
+> using CryptoLogin in production.
 
 ---
 
-## Security Model
+## How it works (V3)
 
-### What the server stores
-
-```sql
-CREATE TABLE users (
-    user_id TEXT PRIMARY KEY,      -- 64-char hex, derived from master_secret
-    user_data TEXT,                -- Optional JSON metadata
-    created_at TEXT,
-    updated_at TEXT,
-    last_activity_at TEXT,
-    challenge TEXT                 -- Temporary, for active login sessions
-);
-```
-
-**No passwords. No emails. No secrets.**
-
-**_Authentication flow_**
+1. The client derives an **Ed25519 key pair** from the user's master secret
+   (PBKDF2-HMAC-SHA256, 600,000 iterations, per-user salt). The secret never leaves the device.
+2. At registration the server stores the `user_id`, the **public key** and the salt. Nothing else.
+3. At login the server issues a **random, single-use challenge** valid for 60 seconds.
+4. The client signs it. The server verifies the signature and returns an **opaque bearer token**,
+   of which it stores only a SHA-256 hash.
 
 ```mermaid
 sequenceDiagram
     participant Client
     participant Server
-
-    Client->>Client: Derive user_id from master_secret (PBKDF2)
-    Client->>Server: POST /auth/login/init {user_id}
-    Server->>Server: Generate random challenge
-    Server-->>Client: Return challenge
-    Client->>Client: Compute HMAC(challenge, user_id)
-    Client->>Server: POST /auth/login/verify {user_id, hmac}
-    Server->>Server: Verify HMAC
-    Server-->>Client: Return session_id
+    Client->>Client: Derive Ed25519 key pair from master_secret
+    Client->>Server: POST /auth/v3/login/init {user_id}
+    Server-->>Client: {challenge_id, challenge, kdf_salt}
+    Client->>Client: Sign challenge with private key
+    Client->>Server: POST /auth/v3/login/verify {user_id, challenge_id, signature}
+    Server->>Server: Verify with stored public key, consume challenge
+    Server-->>Client: {access_token} (opaque, revocable)
 ```
 
-```test
-┌──────────┐                              ┌──────────┐
-│  Client  │                              │  Server  │
-└────┬─────┘                              └────┬─────┘
-     │ 1. Derive user_id from master_secret    │
-     │    (PBKDF2-SHA512, 100k iterations)     │
-     │                                         │
-     │ 2. POST /auth/login/init {user_id}      │
-     │ ──────────────────────────────────────► │
-     │                                         │ 3. Generate challenge
-     │    4. Return challenge                  │
-     │ ◄────────────────────────────────────── │
-     │                                         │
-     │ 5. Compute HMAC(challenge, user_id)     │
-     │                                         │
-     │ 6. POST /auth/login/verify              │
-     │    {user_id, hmac}                      │
-     │ ──────────────────────────────────────► │
-     │                                         │ 7. Verify HMAC
-     │    8. Return session                    │
-     │ ◄────────────────────────────────────── │
-     │                                         │
-     ✅ Authenticated                          ✅ Session created
-```
+The full specification, with the exact signed messages, is in [docs/protocol_v3.md](docs/protocol_v3.md).
+
+### What the server stores (V3)
+
+| Table            | Content                                            | Lets an attacker log in? |
+| ---------------- | -------------------------------------------------- | ------------------------ |
+| `v3_credentials` | `user_id`, Ed25519 public key, KDF salt            | No                       |
+| `v3_challenges`  | Random challenges, deleted on use or expiry        | No                       |
+| `v3_sessions`    | SHA-256 hashes of session tokens                   | No                       |
 
 ### Cryptographic primitives
 
-| Component      | Algorithm                            | Purpose                           |
-| -------------- | ------------------------------------ | --------------------------------- |
-| Key derivation | PBKDF2-HMAC-SHA512 (100k iterations) | Derive user_id from master_secret |
-| Authentication | HMAC-SHA256                          | Prove knowledge of master_secret  |
-| Comparison     | Constant-time (hmac.compare_digest)  | Prevent timing attacks            |
+| Component         | Algorithm                                  | Library                 |
+| ----------------- | ------------------------------------------ | ----------------------- |
+| Key derivation    | PBKDF2-HMAC-SHA256, 600,000 iterations     | `hashlib` / Web Crypto  |
+| Login proof       | Ed25519 signature                          | `cryptography` / Web Crypto |
+| Session tokens    | 256-bit random, stored as SHA-256          | `secrets`, `hashlib`    |
+| Data at rest      | AES-256-GCM + Argon2id                     | [flash512-vanguard](https://github.com/erabytse/flash512-vanguard) |
 
-**No custom cryptography. All primitives are from Python's standard library.**
+No custom cryptography.
 
 ---
 
-### Installation
+## Installation
 
 ```bash
 pip install cryptologin
-
-# With server dependencies (FastAPI, Uvicorn)
-pip install 'cryptologin[server]'
-
-# With CLI formatting (Rich)
-pip install 'cryptologin[cli]'
-
-# Everything
-pip install 'cryptologin[all]'
+# PostgreSQL driver (optional)
+pip install "cryptologin[postgres]"
 ```
 
 ---
 
-### Quick Start
+## Quick start
 
-**Initialize a project**
+**Run the API**
 
 ```bash
 cryptologin init
 cryptologin run --port 8000
+# OpenAPI docs: http://localhost:8000/docs
 ```
 
-### Server (Python API)
+**Use the V3 flow from Python**
 
 ```python
-from cryptologin.storage.sqlite_v2 import SQLiteStorageV2
-from cryptologin.core.user_manager_v2 import UserManagerV2
+from cryptologin.client.crypto_client import CryptoClient
+from cryptologin.core.auth_v3 import AuthManagerV3
+from cryptologin.storage.keystore_v3 import SQLiteKeyStoreV3
 
-# Initialize
-storage = SQLiteStorageV2(db_path="auth.db", auto_migrate=True)
-user_manager = UserManagerV2(storage=storage)
+server = AuthManagerV3(SQLiteKeyStoreV3("auth.db"), server_secret="a-long-random-server-secret-value-123")
 
-# Register (user_id derived client-side from master_secret)
-user_manager.register_user_v2(user_id, user_data={"name": "Alice"})
+# Client: registration payload (the master secret is not part of it)
+secret = "my-master-secret-at-least-32-characters"
+payload = CryptoClient.registration_payload_v3(secret)
+server.register(**payload)
 
-# Login flow
-challenge = user_manager.initiate_login_v2(user_id)
-# Client computes: hmac = HMAC-SHA256(challenge, user_id)
-session = user_manager.complete_login_v2(user_id, hmac)
+# Login
+c = server.initiate_login(payload["user_id"])
+signature = CryptoClient.sign_login_v3(secret, c.kdf_salt, payload["user_id"], c.challenge_id, c.challenge)
+session = server.complete_login(payload["user_id"], c.challenge_id, signature)
+
+assert server.validate_token(session.access_token) == payload["user_id"]
 ```
+
+**HTTP endpoints (V3)**
+
+| Method | Path                           | Purpose                                 |
+| ------ | ------------------------------ | --------------------------------------- |
+| POST   | `/api/v1/auth/v3/register`     | Register a public key                   |
+| POST   | `/api/v1/auth/v3/login/init`   | Get a single-use challenge              |
+| POST   | `/api/v1/auth/v3/login/verify` | Exchange a signature for a bearer token |
+| POST   | `/api/v1/auth/v3/logout`       | Revoke the current token                |
 
 ### Client (JavaScript)
 
-```bash
-npm install cryptologin-client
-```
-
-```javascript
-import { createClient } from "cryptologin-client";
-
-const client = createClient({
-  baseURL: "https://api.yourapp.com/v1",
-  timeout: 30000,
-});
-
-// Register - SDK derives user_id automatically
-await client.register("my-master-secret-min-32-chars", { name: "Alice" });
-
-// Login - SDK handles the full HMAC flow
-const session = await client.login("my-master-secret-min-32-chars");
-console.log("Session:", session.sessionId);
-```
+The [`cryptologin-client`](https://www.npmjs.com/package/cryptologin-client) npm package currently
+implements the **deprecated V2 flow**. V3 support in the JavaScript SDK is planned; until then, use the
+V3 specification in [docs/protocol_v3.md](docs/protocol_v3.md) (Ed25519 and PBKDF2 are both available
+in the Web Crypto API).
 
 ---
 
@@ -203,126 +163,84 @@ cryptologin --version
 
 ---
 
-### Trade-offs
+---
 
-#### CryptoLogin is not for everyone. Be honest about the trade-offs:
+## Trade-offs
 
-**✅ Use it if:**
+**Use it if:**
 
-- You need zero-knowledge authentication
-- Your users can manage a **master_secret** (password manager, hardware key)
-- You want breach-resistant authentication
-- Compliance requires minimal data retention (GDPR, HIPAA)
+- your users can keep a master secret safe (password manager, hardware key);
+- you want an authentication database that is useless to an attacker;
+- you want to store as little personal data as possible.
 
-**❌ Don't use it if:**
+**Don't use it if:**
 
-- You need "Forgot Password" (impossible by design)
-- Your users are non-technical and will forget credentials
-- You need email-based account recovery
+- you need "Forgot password" or email recovery (impossible by design: a lost master secret means a lost account);
+- your users are likely to lose their credentials.
 
-> ### **The trade-off:** Absolute security vs. convenience. Like a Bitcoin wallet: Not your keys, not your crypto. Not your master_secret, not your account.
+CryptoLogin reduces the data you hold; it does not make an application compliant with GDPR or any
+other framework by itself.
 
 ---
 
-### Architecture
+## Project layout
 
 ```text
 cryptologin/
-├── client/
-│   └── crypto_client.py     # Cryptographic operations
+├── client/crypto_client.py   # Client-side derivation and signing (V2 + V3)
 ├── core/
-│   ├── user_manager.py      # V1 manager (legacy)
-│   ├── user_manager_v2.py   # V2 manager (HMAC-based)
-│   └── exceptions.py        # Custom exceptions
+│   ├── protocol_v3.py        # V3 messages, encodings, KDF (single source of truth)
+│   ├── auth_v3.py            # V3 server logic (recommended)
+│   ├── user_manager_v2.py    # V2 (deprecated)
+│   └── user_manager.py       # V1 (deprecated)
 ├── storage/
-│   ├── base.py              # Abstract storage
-│   ├── sqlite.py            # V1 SQLite storage
-│   └── sqlite_v2.py         # V2 SQLite storage
-├── main.py                  # FastAPI application
-└── cli.py                   # Command-line interface
+│   ├── keystore_v3.py        # V3 storage (memory, SQLite)
+│   ├── sqlite_v2.py          # V2 storage
+│   └── sqlite.py             # V1 storage
+├── api/                      # FastAPI routes and models
+├── main.py                   # FastAPI application
+└── cli.py                    # Command-line interface
 ```
 
-**Two versions coexist peacefully:**
+---
 
-- V1: Traditional challenge-response (legacy support)
-- V2: Zero-knowledge HMAC-based (recommended)
+## Live demo
+
+- [Demo website](https://erabytse.github.io/cryptologin-website/) (uses the V2 flow until the JS SDK supports V3)
+- [Hosted API documentation](https://api.docudeeper.com/docs)
 
 ---
 
-### Live Demo
+## Documentation
 
-**Try CryptoLogin right now:**
-
-- 🌐 [Live Demo: cryptologin-website](https://erabytse.github.io/cryptologin-website/)
-- 🔌 [API Endpoint: https://api.docudeeper.com/](https://api.docudeeper.com/docs)
-
----
-
-### Documentation
-
-- [📚 API Reference](https://github.com/erabytse/CryptoLogin/tree/main/docs)
-- [🎯 Examples](https://github.com/erabytse/CryptoLogin/tree/main/examples)
-- [🛡️ Security Policy](https://github.com/erabytse/CryptoLogin/blob/main/SECURITY.md)
-- [🤝 Contributing Guide](https://github.com/erabytse/CryptoLogin/blob/main/CONTRIBUTING.md)
+- [V3 protocol specification](docs/protocol_v3.md)
+- [Threat model](docs/threat_model.md)
+- [Architecture](docs/architecture.md) · [API reference](docs/api_reference.md)
+- [Examples](examples/)
+- [Changelog](CHANGELOG.md) · [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 ---
 
-### Packages
+## Roadmap
 
-| Package                | Description           | Link                                                    |
-| ---------------------- | --------------------- | ------------------------------------------------------- |
-| **cryptologin**        | Python server SDK     | [PyPi](https://pypi.org/project/cryptologin/)           |
-| **cryptologin-client** | JavaScript client SDK | [npm](https://www.npmjs.com/package/cryptologin-client) |
-
----
-
-### Roadmap
-
-- V1 - Challenge-response authentication
-- V2 - Zero-knowledge HMAC-based authentication
-- JavaScript SDK with Web Crypto API
-- SQLite storage with auto-migration
-- FastAPI integration
-- Professional CLI
-- PostgreSQL storage adapter
-- Redis session storage
-- WebAuthn/FIDO2 support
-- Flash512-Vanguard integration (v3.0)
-- OAuth2 provider mode
-- Mobile SDKs (React Native, Flutter)
+- [x] V3 flow: Ed25519 signatures, single-use challenges, opaque revocable sessions
+- [ ] JavaScript SDK support for V3
+- [ ] 3.0: remove V1 and V2, single storage schema with migrations
+- [ ] PostgreSQL and Redis storage adapters
+- [ ] Passkeys (WebAuthn) as an alternative to the master secret
+- [ ] Independent security review
 
 ---
 
-### Contributing
+## Security
 
-Contributions are welcome! Please read [CONTRIBUTING.md](https://github.com/erabytse/CryptoLogin/blob/main/CONTRIBUTING.md) before submitting PRs.
+Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md). Please do not open
+public issues for security problems.
 
-Areas where we need help:
-
-- 🧪 Test coverage (especially edge cases)
-- 📚 Documentation improvements
-- 🔌 Storage adapters (PostgreSQL, Redis, MongoDB)
-- 🎨 UI/UX improvements for the demo
-- 🌍 Translations
+CryptoLogin has not been audited by independent security experts yet.
 
 ---
 
-### Security
+## License
 
-See [SECURITY.md](https://github.com/erabytse/CryptoLogin/blob/main/SECURITY.md) for reporting vulnerabilities.
-
-**Disclaimer:** CryptoLogin has not been audited by third-party security experts. Use at your own risk for production systems. Always consult with a security professional before deploying authentication systems.
-
----
-
-### License
-
-MIT © [erabytse](https://github.com/erabytse?spm=a2ty_o01.29997173.0.0.7c0455fbMU0RcW)
-
----
-
-The future of auth isn't about building better honeypots. It's about removing the honey.
-
-⭐ [Star on GitHub](https://github.com/erabytse/CryptoLogin?spm=a2ty_o01.29997173.0.0.7c0455fbMU0RcW) · [📦 PyPI](https://pypi.org/project/cryptologin) · [🌐 Demo](https://erabytse.github.io/cryptologin-website)
-
-> "If you believe in local-first, privacy-respecting AI infrastructure, consider starring this repository. It helps the PoetryCoding movement grow. ⭐"
+MIT © [erabytse](https://github.com/erabytse)

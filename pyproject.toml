@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cryptologin"
-version = "2.1.9"
-description = "Zero-Knowledge-Inspired · Passwordless without Password Storage Authentication System - No Email, No Password, Just Your Secret"
+version = "2.2.0"
+description = "Passwordless authentication for FastAPI: no stored passwords, no email, signature-based login (Ed25519)"
 readme = {file = "README.md", content-type = "text/markdown; charset=UTF-8"}
 requires-python = ">=3.10"
 license = "MIT"
@@ -41,7 +41,8 @@ classifiers = [
     "Topic :: System :: Systems Administration :: Authentication/Directory",
 ]
 dependencies = [
-    "flash512-vanguard>=2.1.1",
+    "flash512-vanguard>=3.0.1",
+    "cryptography>=41.0.0",
     "fastapi>=0.104.0",
     "uvicorn[standard]>=0.24.0",
     "pydantic>=2.5.0",
@@ -71,10 +72,10 @@ full = [
 
 [project.urls]
 Homepage = "https://erabytse.github.io/cryptologin-website/"
-Documentation = "https://docs.cryptologin.io"
+Documentation = "https://github.com/erabytse/CryptoLogin/tree/main/docs"
 Repository = "https://github.com/erabytse/CryptoLogin"
-Issues = "https://github.com/erabytse/CryptoLogin.git/issues"
-Changelog = "https://github.com/erabytse/CryptoLogin.git/releases"
+Issues = "https://github.com/erabytse/CryptoLogin/issues"
+Changelog = "https://github.com/erabytse/CryptoLogin/blob/main/CHANGELOG.md"
 
 [project.scripts]
 cryptologin = "cryptologin.cli:main"
