@@ -39,6 +39,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   `AttributeError`.
 - Several modules used asyncio's logger instead of their own.
 - Broken `Issues`, `Changelog` and `Documentation` URLs in the package metadata.
+- Test suite failed on CI and fresh clones since 2.1.7 (`FLASH512_VANGUARD_CORE` not set):
+  `tests/conftest.py` now provides a test-only value when none is defined.
 
 ### Deprecated
 
