@@ -523,6 +523,8 @@ def cmd_init(args):
             f.write("# CryptoLogin Configuration\n")
             f.write("DATABASE_URL=sqlite:///cryptologin.db\n")
             f.write(f"CRYPTOLOGIN_SECRET_KEY={os.urandom(32).hex()}\n")
+            # Required by flash512-vanguard (data vault encryption), at least 64 characters
+            f.write(f"FLASH512_VANGUARD_CORE={os.urandom(32).hex()}\n")
             f.write("DEBUG=false\n")
         success(f"Created {env_path}")
     else:
