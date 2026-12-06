@@ -7,12 +7,24 @@ from typing import List, Optional, Union
 import json
 
 
+def _package_version() -> str:
+    """Single source of truth for the version: the installed package metadata."""
+    try:
+        from importlib.metadata import version, PackageNotFoundError
+        try:
+            return version("cryptologin")
+        except PackageNotFoundError:  # running from a source checkout
+            return "2.2.0"
+    except ImportError:  # pragma: no cover
+        return "2.2.0"
+
+
 class Settings(BaseSettings):
     """Application configuration"""
     
     # Application
     APP_NAME: str = "CryptoLogin"
-    APP_VERSION: str = "1.0.0"
+    APP_VERSION: str = Field(default_factory=_package_version)
     DEBUG: bool = False
     
     # API

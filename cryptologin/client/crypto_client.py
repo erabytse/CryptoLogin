@@ -6,7 +6,7 @@ Pure Python implementation for derivation and HMAC
 This module implements the client-side cryptographic operations
 that will run in the browser via WebAssembly.
 """
-from asyncio.log import logger
+import logging
 import hmac
 import hashlib
 import secrets
@@ -159,6 +159,61 @@ class CryptoClient:
         """
         return hmac.compare_digest(a.encode('utf-8'), b.encode('utf-8'))
 
+
+    # ============================================================
+    # V3 (recommended): Ed25519 key pair derived from the master secret
+    # ============================================================
+    # Imports are local to avoid an import cycle with cryptologin.core.
+
+    @classmethod
+    def new_kdf_salt_v3(cls) -> str:
+        """Random per-user salt, chosen once by the client at registration."""
+        from ..core import protocol_v3 as proto
+        return secrets.token_hex(proto.KDF_SALT_BYTES)
+
+    @classmethod
+    def derive_signing_key_v3(cls, master_secret: str, kdf_salt: str):
+        """Derive the Ed25519 private key (cryptography object) from the master secret."""
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from ..core import protocol_v3 as proto
+        if len(master_secret) < 32:
+            raise ValueError("Master secret must be at least 32 characters")
+        return Ed25519PrivateKey.from_private_bytes(proto.kdf_seed(master_secret, kdf_salt))
+
+    @classmethod
+    def public_key_v3(cls, private_key) -> str:
+        """Base64url (no padding) of the raw 32-byte public key."""
+        from cryptography.hazmat.primitives import serialization
+        from ..core import protocol_v3 as proto
+        raw = private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw
+        )
+        return proto.b64url_encode(raw)
+
+    @classmethod
+    def registration_payload_v3(cls, master_secret: str, kdf_salt: Optional[str] = None) -> dict:
+        """Everything POST /auth/v3/register needs. The master secret is not included."""
+        from ..core import protocol_v3 as proto
+        kdf_salt = kdf_salt or cls.new_kdf_salt_v3()
+        user_id = cls.derive_user_id(master_secret)
+        private_key = cls.derive_signing_key_v3(master_secret, kdf_salt)
+        public_key = cls.public_key_v3(private_key)
+        message = proto.registration_message(user_id, public_key, kdf_salt)
+        return {
+            "user_id": user_id,
+            "public_key": public_key,
+            "kdf_salt": kdf_salt,
+            "signature": proto.b64url_encode(private_key.sign(message)),
+        }
+
+    @classmethod
+    def sign_login_v3(cls, master_secret: str, kdf_salt: str, user_id: str,
+                      challenge_id: str, challenge: str) -> str:
+        """Signature to send to POST /auth/v3/login/verify."""
+        from ..core import protocol_v3 as proto
+        private_key = cls.derive_signing_key_v3(master_secret, kdf_salt)
+        message = proto.login_message(user_id, challenge_id, challenge)
+        return proto.b64url_encode(private_key.sign(message))
 
 # ============================================================
 # WEBASSEMBLY INTERFACE

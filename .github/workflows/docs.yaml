@@ -3,11 +3,21 @@ name: Docs
 on:
   push:
     branches: [main]
+    paths: ["docs/**", "mkdocs.yml", ".github/workflows/docs.yaml"]
+  pull_request:
+    paths: ["docs/**", "mkdocs.yml"]
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Deploy to GitHub Pages"
+        type: boolean
+        default: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -25,7 +35,9 @@ jobs:
         run: |
           mkdocs build --site-dir site
 
+      # Deployment is manual on purpose: run the workflow with "deploy" checked.
       - name: Deploy to GitHub Pages
+        if: github.event_name == 'workflow_dispatch' && inputs.deploy
         uses: peaceiris/actions-gh-pages@v3
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
